@@ -27,7 +27,11 @@
 // or a larger offset (1e-6 s up to s / 4).
 // The minimum over pieces makes deviation(F) an upper bound on the largest distance from F to the
 // interface (exact where one piece is nearest everywhere on F; an over-estimate near a bend, the
-// safe direction).
+// safe direction). If this bound would fail, two pieces of the same region pair on the same
+// coordinate plane sharing a full edge may be tested together (Unit 70). Only when cancelling
+// that seam gives a simple polygon containing the entire projected face hull do we use the
+// maximum plane distance. For a nearby contained hull, add the largest vertex
+// displacement to that distance. The original corner zones and tolerance still apply.
 // Corner zones: the points within 2 s of a piece's relative boundary (a segment's end points; a
 // polygon's edges), s the declared resolution. A face is in a zone when its midpoint or any vertex
 // is. Acceptance:

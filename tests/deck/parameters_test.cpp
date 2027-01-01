@@ -177,6 +177,14 @@ box = 0 $W $top $H
 }
 
 TEST_CASE("parameters: substitution rules (MQ1 (a))", "[deck][parameters]") {
+    const auto scaled = params_of("[parameters]\nr = $D * 0.5\nD = 8nm\nx = $r * -1\n");
+    CHECK(scaled[1].value == 4e-7);
+    CHECK(scaled[2].value == -4e-7);
+    for (const auto* expr : {"2nm * 3nm", "4 * 5", "1nm * 2 * 3"}) {
+        const auto d = deck::parse(std::format("[parameters]\nx = {}\n", expr));
+        REQUIRE(d);
+        CHECK_FALSE(deck::parameters(*d));
+    }
     CHECK(replaced("box = 0 $L", "L = 20nm") == "box = 0 20nm");                       // a lone reference: as written
     CHECK(replaced("x=$a:$b", "a = 1um\nb = 3um") == "x=1um:3um");
     CHECK(replaced("linspace(0, $L, $n)", "L = 2um\nn = 9") == "linspace(0, 2um, 9)");
@@ -241,7 +249,7 @@ std::string sweep_value(const std::string& text, const std::string& key) {
             if (e.key == key) return e.value;
         }
     }
-    FAIL("no such [sweep] entry");
+    FAIL_CHECK("no such [sweep] entry");
     return {};
 }
 }  // namespace

@@ -213,6 +213,64 @@ struct Piece {
     }
 };
 
+// A face can straddle a subdivision of one plane. Only join two simple polygons across
+// an exact, oppositely traversed edge. Their remaining paths must form one simple loop.
+// Thus the winding numbers add with the seam cancelled, and no hole is filled.
+double seam_bound(const std::vector<Piece>& pieces, std::int32_t a, std::int32_t b,
+                  const std::vector<Point>& face, double best) {
+    for (int axis = 0; axis < 3; ++axis) {
+        const auto k = static_cast<std::size_t>(axis);
+        struct Polygon { double plane; std::vector<Point> loop; };
+        std::vector<Polygon> candidates;
+        for (const Piece& p : pieces) {
+            if (!p.separates(a, b)) continue;
+            const double plane = p.v.front()[k];
+            if (!std::ranges::all_of(p.v, [&](const Point& v) { return v[k] == plane; })) continue;
+            double distance = 0;
+            for (const auto& v : face) distance = std::max(distance, std::abs(v[k] - plane));
+            if (distance >= best) continue;
+            std::vector<Point> q;
+            for (const auto& v : p.v) q.push_back(detail::project(v, axis));
+            if (!detail::simple_2d(q)) continue;
+            if (detail::polygon_turn(q) < 0) std::ranges::reverse(q);
+            for (const auto& [level, r] : candidates) {
+                if (level != plane) continue;
+                for (std::size_t i = 0; i < q.size(); ++i) {
+                    const auto it = std::ranges::find(r, q[(i + 1) % q.size()]);
+                    if (it == r.end()) continue;
+                    const auto j = static_cast<std::size_t>(it - r.begin());
+                    if (r[(j + 1) % r.size()] != q[i]) continue;
+                    std::vector<Point> loop;
+                    for (std::size_t u = 1; u < q.size(); ++u) loop.push_back(q[(i + u) % q.size()]);
+                    for (std::size_t u = 1; u < r.size(); ++u) loop.push_back(r[(j + u) % r.size()]);
+                    if (!detail::simple_2d(loop)) continue;
+                    std::vector<Point> projected;
+                    for (const auto& v : face) projected.push_back(detail::project(v, axis));
+                    if (Piece::hull_inside_2d(projected, loop)) {
+                        best = std::min(best, distance);
+                        continue;
+                    }
+                    // A boundary circumcentre may round outside an oblique polygon edge.
+                    // Certify a nearby hull and charge the full displacement to the bound.
+                    // The same convex weights move every point by at most this maximum.
+                    Point center{};
+                    for (const auto& v : projected)
+                        for (std::size_t d = 0; d < 2; ++d) center[d] += v[d] / static_cast<double>(projected.size());
+                    double shift = 0;
+                    for (auto& v : projected) {
+                        const auto old = v;
+                        for (std::size_t d = 0; d < 2; ++d) v[d] += 1e-10 * (center[d] - v[d]);
+                        shift = std::max(shift, detail::distance(old, v));
+                    }
+                    if (Piece::hull_inside_2d(std::move(projected), loop)) best = std::min(best, distance + shift);
+                }
+            }
+            candidates.push_back({plane, std::move(q)});
+        }
+    }
+    return best;
+}
+
 base::Error error(base::ErrorCode code, std::string message, std::optional<std::size_t> index,
                   std::optional<double> value = std::nullopt) {
     return {code, std::move(message), base::ErrorContext{.index = index, .value = value}};
@@ -533,6 +591,7 @@ std::expected<InterfaceReport, base::Error> check_interfaces(const SimplexMesh& 
         }
         if (in_zone) {
             ++report.corner_faces;
+            if (dim == 3 && deviation > res) deviation = seam_bound(pieces, ra, rb, vertices, deviation);
             report.max_corner_deviation = std::max(report.max_corner_deviation, deviation);
             if (!(deviation <= res)) {
                 return std::unexpected(error(ErrorCode::degenerate_mesh,
@@ -545,6 +604,7 @@ std::expected<InterfaceReport, base::Error> check_interfaces(const SimplexMesh& 
             for (const Point& v : vertices) magnitude = std::max({magnitude, std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
             for (const Point& v : {pa, pb}) magnitude = std::max({magnitude, std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
             const double tolerance = flat_relative * detail::distance(pa, pb) + flat_rounding * magnitude;
+            if (dim == 3 && deviation > tolerance) deviation = seam_bound(pieces, ra, rb, vertices, deviation);
             report.max_flat_deviation = std::max(report.max_flat_deviation, deviation / tolerance);
             if (!(deviation <= tolerance)) {
                 return std::unexpected(error(ErrorCode::degenerate_mesh,

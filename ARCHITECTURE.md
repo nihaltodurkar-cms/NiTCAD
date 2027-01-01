@@ -3717,6 +3717,15 @@ Units 1–9 are the smallest end-to-end vertical slice: a validated drift-diffus
 Unit 10 is deferred until sequenced. Units 11–15, 15b, 21 and 22 were requested by the owner after Unit 10; nothing
 else past them is started.
 
+**Unit 70 — Cylindrical GAA Nanowire and 3D Electrostatic Validation** (IC3 open, 2027-01-01).
+Both generators meet the 1% potential and capacitance targets for a 3D oxide annulus with insulated ends
+(`solve.coaxial3d`). The same group tests manufactured radial silicon and MOS equilibria.
+The [cylindrical example](examples/devices/gaa_nanowire_cylindrical_3d.deck) sweeps a certified
+16-sided cross-section along x with a single wraparound gate. It uses classical transport without
+quantum confinement. The [square example](examples/devices/gaa_nanowire_fet_3d.deck) retains its
+tensor mesh. The Unit 64 comparison still misses IC3, so the cylindrical example remains experimental.
+See [Unit 70 in DECISIONS.md](DECISIONS.md#unit-70--cylindrical-gaa-nanowire-and-3d-electrostatic-validation).
+
 ### 11.1 Capability tracks may interleave
 
 The numerical architecture should not be forced into one linear feature list. A future unit may be pulled forward when

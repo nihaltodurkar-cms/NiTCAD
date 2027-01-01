@@ -295,11 +295,13 @@ void contact_slabs(const device::Device& d, const Geometry& g, const Palette& pa
     // Prism over a polygon (outward normal n) from offset a to offset b.
     const auto prism = [&](TriangleBatch& batch, const std::vector<Point>& base, const Point& n,
                            double a, double b, const Rgba& c,
-                           const std::vector<std::array<std::size_t, 2>>& sides) {
+                           const std::vector<std::array<std::size_t, 2>>& sides,
+                           std::span<const Point> directions = {}) {
         std::vector<Point> top, bottom;
-        for (const Point& p : base) {
-            bottom.push_back(add(p, scale(n, a)));
-            top.push_back(add(p, scale(n, b)));
+        for (std::size_t i = 0; i < base.size(); ++i) {
+            const auto& direction = directions.empty() ? n : directions[i];
+            bottom.push_back(add(base[i], scale(direction, a)));
+            top.push_back(add(base[i], scale(direction, b)));
         }
         if (base.size() >= 3) {
             fan(batch, top, {}, c, n);
@@ -356,10 +358,21 @@ void contact_slabs(const device::Device& d, const Geometry& g, const Palette& pa
             if (all) faces.push_back(std::move(f));
         }
         std::map<std::pair<NodeId, NodeId>, int> edge_count;
+        // At a shallow bend in a wraparound electrode, offset along the
+        // intersection of the two displaced planes. Count each plane once,
+        // independent of how its triangles meet at the common vertex.
+        std::map<NodeId, std::vector<Point>> normals;
         for (const Polygon& f : faces) {
+            const Point n = unit(cross(sub(f.vertices[1].position, f.vertices[0].position),
+                                       sub(f.vertices[2].position, f.vertices[0].position)));
             for (std::size_t i = 0; i < 3; ++i) {
                 const NodeId a = f.vertices[i].at.nodes[0], b = f.vertices[(i + 1) % 3].at.nodes[0];
                 ++edge_count[{std::min(a, b), std::max(a, b)}];
+                if (contact.kind == device::ContactKind::electrode) {
+                    auto& ns = normals[a];
+                    if (ns.size() < 3 && std::ranges::none_of(ns, [&](const Point& v) { return dot(n, v) > 1 - 1e-10; }))
+                        ns.push_back(n);
+                }
             }
         }
         for (const Polygon& f : faces) {
@@ -367,13 +380,20 @@ void contact_slabs(const device::Device& d, const Geometry& g, const Palette& pa
             base.reserve(f.vertices.size());
             for (const SurfaceVertex& v : f.vertices) base.push_back(add(v.position, off));
             const Point n = unit(polygon_normal(base));
+            std::array<Point, 3> directions{n, n, n};
             std::vector<std::array<std::size_t, 2>> sides;
             for (std::size_t i = 0; i < 3; ++i) {
                 const NodeId a = f.vertices[i].at.nodes[0], b = f.vertices[(i + 1) % 3].at.nodes[0];
                 if (edge_count[{std::min(a, b), std::max(a, b)}] == 1) sides.push_back({i, (i + 1) % 3});
+                const auto it = normals.find(a);
+                if (it != normals.end() && it->second.size() == 2) {
+                    const auto& ns = it->second;
+                    const double cosine = dot(ns[0], ns[1]);
+                    if (cosine > 0.5) directions[i] = scale(add(ns[0], ns[1]), 1 / (1 + cosine));
+                }
             }
             if (gate) prism(oxide, base, n, 0.0, lo, oxide_color, sides);
-            prism(target, base, n, lo, hi, color, sides);
+            prism(target, base, n, lo, hi, color, sides, directions);
         }
     }
     if (!oxide.vertices.empty()) out.push_back(std::move(oxide));
