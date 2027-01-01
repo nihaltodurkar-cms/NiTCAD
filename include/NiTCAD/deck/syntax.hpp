@@ -65,7 +65,8 @@ struct Deck {
 [[nodiscard]] std::string unquote(std::string_view value);
 
 // Named parameters (Unit 26m MT8, MQ1 (a)). A [parameters] section (once, no name) holds `name = value`, the value a
-// length (a number with nm, um or cm), a number (no unit), or a sum of other parameters and lengths. In [mesh],
+// length (a number with nm, um or cm), a number (no unit), a scaled length ($radius * 0.5),
+// or a sum of other parameters and lengths. In [mesh],
 // [region], [contact] and [doping] a value may then hold references: `$name`, or a sum `$a + $b`, `$a - 5nm`,
 // `5nm + $a` of lengths (a unitless literal there is cm, DK5; a number parameter in a sum is an error). An operator has
 // spaces on both sides or on neither (`$a - 5nm`, `$a-5nm`): `$a -5nm` is two values, the second negative. A lone

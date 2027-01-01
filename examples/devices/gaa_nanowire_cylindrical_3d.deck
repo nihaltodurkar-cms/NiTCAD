@@ -1,0 +1,133 @@
+# Cylindrical gate-all-around nanowire FET (3D)
+# Sweep one wraparound gate at 50 mV drain bias. Cut perpendicular to x at 25 nm.
+# The core and shell are concentric regular 16-gons. Diameter and thickness are
+# measured at vertices. Classical drift-diffusion omits quantum confinement.
+# The square wire example remains available for comparison.
+# Use positive D and tox, and Lg > 2 nm to leave room for the two 1 nm offsets.
+# Keep 6s below the core facet length and 4s below the minimum oxide width.
+# For a thicker shell reduce s if the section reports a short interface segment.
+
+[parameters]
+# group: Main
+D = 8nm  # Silicon diameter
+tox = 1nm  # Radial oxide thickness
+Lg = 20nm  # Gate length
+Na = 1e15  # Channel acceptors (cm^-3)
+Nsd = 1e20  # Source and drain donors (cm^-3)
+# group: Extensions and mesh
+Lsd = 15nm  # Extension length
+lat = 1nm  # Lateral spread
+h = $D * 0.25  # Section spacing
+s = $tox * 0.18  # Interface resolution
+# group: Positions (derived)
+end = $Lsd + $Lg
+L = $end + $Lsd
+lo = 0 - $L
+hi = $L + $L
+left = $Lsd - 1nm
+start = $Lsd + 1nm
+stop = $end - 1nm
+right = $end + 1nm
+r = $D * 0.5
+b = $r + $tox
+r1 = $r * 0.3826834323650898
+r2 = $r * 0.7071067811865475
+r3 = $r * 0.9238795325112867
+r4 = $r * 1.000000000000000
+rm1 = $r * -0.3826834323650898
+rm2 = $r * -0.7071067811865475
+rm3 = $r * -0.9238795325112867
+rm4 = $r * -1.000000000000000
+b1 = $b * 0.3826834323650898
+b2 = $b * 0.7071067811865475
+b3 = $b * 0.9238795325112867
+b4 = $b * 1.000000000000000
+bm1 = $b * -0.3826834323650898
+bm2 = $b * -0.7071067811865475
+bm3 = $b * -0.9238795325112867
+bm4 = $b * -1.000000000000000
+
+[device]
+temperature = 300
+
+[mesh]
+type = extrude3d
+axis = x
+stations = 0, $Lsd, $end, $L
+cell core = $r4 0, $r3 $r1, $r2 $r2, $r1 $r3, 0 $r4, $rm1 $r3, $rm2 $r2, $rm3 $r1, $rm4 0, $rm3 $rm1, $rm2 $rm2, $rm1 $rm3, 0 $rm4, $r1 $rm3, $r2 $rm2, $r3 $rm1
+cell ring0 = $r4 0, $b4 0, $b3 $b1, $r3 $r1
+cell ring1 = $r3 $r1, $b3 $b1, $b2 $b2, $r2 $r2
+cell ring2 = $r2 $r2, $b2 $b2, $b1 $b3, $r1 $r3
+cell ring3 = $r1 $r3, $b1 $b3, 0 $b4, 0 $r4
+cell ring4 = 0 $r4, 0 $b4, $bm1 $b3, $rm1 $r3
+cell ring5 = $rm1 $r3, $bm1 $b3, $bm2 $b2, $rm2 $r2
+cell ring6 = $rm2 $r2, $bm2 $b2, $bm3 $b1, $rm3 $r1
+cell ring7 = $rm3 $r1, $bm3 $b1, $bm4 0, $rm4 0
+cell ring8 = $rm4 0, $bm4 0, $bm3 $bm1, $rm3 $rm1
+cell ring9 = $rm3 $rm1, $bm3 $bm1, $bm2 $bm2, $rm2 $rm2
+cell ring10 = $rm2 $rm2, $bm2 $bm2, $bm1 $bm3, $rm1 $rm3
+cell ring11 = $rm1 $rm3, $bm1 $bm3, 0 $bm4, 0 $rm4
+cell ring12 = 0 $rm4, 0 $bm4, $b1 $bm3, $r1 $rm3
+cell ring13 = $r1 $rm3, $b1 $bm3, $b2 $bm2, $r2 $rm2
+cell ring14 = $r2 $rm2, $b2 $bm2, $b3 $bm1, $r3 $rm1
+cell ring15 = $r3 $rm1, $b3 $bm1, $b4 0, $r4 0
+patch source = 0 $rm4 $rm4  0 $r $r
+patch drain = $L $rm4 $rm4  $L $r $r
+patch gate = $Lsd $bm4 $bm4  $end $b $b
+sweep = on
+lines = linspace(0, $left, 7) + linspace($start, $stop, 13) + linspace($right, $L, 7)
+straddle = $Lsd $s
+straddle = $end $s
+max_size = $h
+interface_resolution = $s
+
+[region silicon]
+material = silicon
+extrude = core 0:$L
+
+[region oxide]
+material = sio2
+extrude = ring0 ring1 ring2 ring3 ring4 ring5 ring6 ring7 ring8 ring9 ring10 ring11 ring12 ring13 ring14 ring15 $Lsd:$end
+
+[region spacer]
+material = insulator
+eps_r = 7.5
+extrude = ring0 ring1 ring2 ring3 ring4 ring5 ring6 ring7 ring8 ring9 ring10 ring11 ring12 ring13 ring14 ring15 0:$Lsd
+extrude = ring0 ring1 ring2 ring3 ring4 ring5 ring6 ring7 ring8 ring9 ring10 ring11 ring12 ring13 ring14 ring15 $end:$L
+
+[doping]
+profile = acceptor constant $Na
+profile = donor constant $Nsd x=$lo:$Lsd lateral=$lat
+profile = donor constant $Nsd x=$end:$hi lateral=$lat
+
+[contact source]
+kind = ohmic
+patch = source
+
+[contact drain]
+kind = ohmic
+patch = drain
+
+[contact gate]
+kind = electrode
+patch = gate
+electrode = metal
+work_function = 4.5
+
+[models]
+fermi_dirac = on
+field_mobility = on
+
+[solver]
+backend = gmres_ilut
+line_search = residual
+max_cuts = 8
+
+[sweep]
+contact gate = 0 : 0.8 : 0.05
+contact drain = 0.05
+
+[output]
+sweep = gaa_nanowire_cylindrical_3d.nitsweep
+device = gaa_nanowire_cylindrical_3d.nitdev
+table = gaa_nanowire_cylindrical_3d.csv

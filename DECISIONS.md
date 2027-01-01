@@ -5683,6 +5683,303 @@ part-way reports the finished runs ("—" for the rest) and then the error. Not 
 extractor's reason beside a missing figure (the app keeps no reason, only "—"), and lessons from the open deck's
 folder in the picker (that folder holds the learner's copies; every lesson would show twice).
 
+### Unit 70 — Cylindrical GAA Nanowire and 3D Electrostatic Validation
+
+**Status** — Opened 2027-01-01 on `device/cylindrical-gaa-nanowire`. NG2–NG4 passed in Release.
+The cylindrical device remains experimental because NG1 is open. The original IC3 thresholds stand.
+
+**Goal.** Add a gate-all-around (GAA) device whose silicon core, oxide and gate share one axis in the simulation
+mesh and in the viewer. Keep `examples/devices/gaa_nanowire_fet_3d.deck` as the square-wire example. A square
+wire and a round wire of equal width have different areas, so their currents need not agree.
+
+**Starting evidence.** Unit 64 IC2 certified a 16-sided wire. IC3 reported about 80 mV disagreement in the
+dielectric between two equilibrium solutions. The discrepancy persisted without the holed block. Neither mesh
+is established as the reference. Preserve the original fixture in `tests/solve/interface_pieces_accuracy_test.cpp`,
+its seeded samples and its thresholds. Mesh certification alone cannot establish electrostatic accuracy.
+
+#### Implementation order
+
+| Slice | Work | Evidence required |
+|---|---|---|
+| NW1 | Reproduce IC3 with and without the block. Compare material assignments, contact areas and potentials, interface fluxes and interpolation at identical physical points. Refine each mesh independently. | Record the worst point, its material, potential and carrier errors, node counts and residuals at each level. Isolate the cause with a minimal regression case. |
+| NW2 | Build a 3D coaxial capacitor with inner radius a, outer radius b, uniform permittivity ε, fixed conductor potentials and insulated ends. Use both generators. | Compare the radial potential and charge per length with the analytic solution. Separate angular approximation error from mesh spacing error. |
+| NW3 | Correct the demonstrated cause in the responsible layer or fixture. Recheck Unit 64 and the coaxial case. | Pass NG1 and NG2 before publishing the device as validated. Record any remaining discrepancy explicitly. |
+| NW4 | Add `examples/devices/gaa_nanowire_cylindrical_3d.deck` with a polygonal approximation to concentric cylinders, doped ends, spacers and one common gate potential over the channel. | Build the actual material interfaces and contact patches. Verify the cross-section and cutaway in the app. |
+| NW5 | Register a distinct library entry and exercise check, equilibrium, transfer sweep, result reload and plotting. | Pass NG3–NG5 and record the commands, toolchain, mesh sizes, runtimes and measured errors here. |
+
+**Proposed device defaults.** Use an 8 nm silicon diameter, 1 nm radial SiO₂ thickness, 20 nm gate length and
+15 nm source and drain extensions each. Match the square example's temperature, doping, work function and
+50 mV drain bias. Expose diameter, oxide thickness and gate length as deck parameters. Define radii at polygon
+vertices and report the side count. Keep the gate off the end contacts. Reject invalid dimensions and unresolved
+interfaces with actionable diagnostics. Use the existing classical transport model and document its limits at
+this diameter. Quantum corrections and a new rendering primitive are outside this unit.
+
+#### Proposed acceptance criteria
+
+| ID | Check |
+|---|---|
+| NG1 | Run the hidden IC3 wire case explicitly. Keep its 200 sample points and original 1e-6 relative and 1e-9 V near-zero potential criteria. Remove the expected-failure marker only when the underlying assertions pass. If the criterion proves unattainable, leave it open and record the evidence for review. |
+| NG2 | For inner potential Va and outer potential Vb, compare with V(r) = Va + (Vb − Va) ln(r/a) / ln(b/a) and C/L = 2πε / ln(b/a). Use at least three refinement levels and a separate angular study. Require maximum potential error below 1% of the applied voltage and capacitance error below 1% on the finest level for each generator. |
+| NG3 | Verify positive volumes, mesh certificates, complete oxide coverage, disjoint source, drain and gate contacts, and polygonal core and oxide volumes against their analytic prism volumes. Test parameter edits and invalid inputs. |
+| NG4 | Complete the gate sweep with finite currents and no early stop. Report terminal current balance against the solver's current resolution. Require on-current change below 2% and extracted threshold shift below 5 mV between the two finest meshes using the same extraction method. |
+| NG5 | Retain the square example and its existing tests. Check both library entries, a transverse cut through the gate, and matching app and CLI views. Run Debug and Release regression suites and explicitly report hidden cases separately. |
+
+#### NW1 measurements (2027-01-01, Release, MSVC 19.51.36263.0)
+
+Run `build/release/nitcad_solve_test.exe "[.nw1]"` for the geometry checks and
+`build/release/nitcad_solve_test.exe "interface pieces accuracy: a holed*"` for the original IC3 assertions.
+The diagnostic passed. IC3 still failed as expected on potential and both carrier densities. The control removes
+the HfO₂ block and its axial mesh transitions. Coarse h/s = 0.15/0.02 µm, fine 0.075/0.01 µm. Pairs list
+polyhedral then swept. The same 200 seeded probes are used in each comparison.
+
+| Device | Nodes | Max / RMS difference (mV) | Worst point in oxide (µm) | Max relative n / p | Last Newton residual | Gate charge (10⁻¹⁶ C) |
+|---|---|---|---|---|---|---|
+| Plain, coarse | 4096 / 2100 | 36.46 / 6.463 | 0.681, 0.092, 0.647 | 0.277 / 0.193 | 6.09e-13 / 2.58e-13 | 3.183886 / 3.153372 |
+| Plain, fine | 21128 / 12320 | 26.46 / 3.704 | 0.636, 1.840, 0.404 | 0.641 / 0.251 | 1.68e-13 / 2.52e-13 | 3.156646 / 3.156195 |
+| Block, coarse | 5948 / 3268 | 64.18 / 12.77 | 0.725, 1.793, 0.431 | 1.770 / 0.778 | 5.50e-13 / 2.58e-13 | 5.309886 / 5.399143 |
+| Block, fine | 25378 / 13984 | 86.38 / 25.35 | 0.681, 0.092, 0.647 | 6.859 / 0.761 | 9.53e-13 / 2.68e-13 | 5.221251 / 5.489994 |
+
+All node labels agreed with the analytic regions. Gate and body areas were 8 and 0.04 µm² and their respective
+potentials matched within 1e-10 V. All probes located inside tetrahedra. Carrier comparisons required all four
+vertices in silicon on both meshes (77 coarse, 91 fine), so the density samples change with refinement.
+The fine gate charge gap relative to swept is 0.014% plain and 4.90% with the block. Probe interpolation alone
+cannot explain a terminal charge difference. Neither generator is established as correct.
+
+#### NW1 isolation controls (2027-01-01, same Release toolchain)
+
+Run `build/release/nitcad_solve_test.exe "Unit 70 NW1*"` to include the four hidden diagnostics. Their passing
+checks concern geometry, flux balance and the experimental controls. The measured gaps are observations.
+
+| Control | Coarse max Δψ | Fine max Δψ | What changes |
+|---|---|---|---|
+| `[.nw1_flux]` | 63.94 mV | 96.56 mV | Same two block meshes, block εr changed from 22 to 3.9 |
+| `[.nw1_axis]` axial | 9.317 µV | 1.620 µV | Same swept section and silicon wire, add the block's axial spacing |
+| `[.nw1_axis]` section | 82.77 mV | 104.8 mV | Identical axial positions and oxide permittivity, add the block's transverse ring |
+| `[.nw1_sleeve]` | — | 104.8 mV | Full-length oxide sleeve, no internal axial stations, compared with plain oxide |
+
+For both εr values the displacement entering the block balances that leaving it, and the total entering silicon
+agrees with gate charge within 1e-7 relative. The sums use harmonic permittivity and each dual face once. The
+largest relative interior imbalance for a uniform field along any coordinate axis was 6.51e-15 or less.
+At (0.378, 1.248, 0.686) µm the containing tetrahedron's transverse span in the ring mesh went from 0.22561
+to 0.21848 µm when h halved to 0.075 µm. The plain section went from 0.13315 to 0.07991 µm.
+
+**Trial, reverted.** In `src/mesh/generate2d.cpp`, replacing the all-interface triangle exemption with
+`(all_interface && !large)` while retaining the protected bands reduced the sleeve gap from 104.8 to 21.6 mV
+and its gate charge difference relative to plain from 4.68% to 0.072%. Section node counts changed from
+440/437 to 448/535 (plain/sleeve). This implicates under-refinement between interfaces. It does not settle IC3.
+The finite block failed P4b at (0.333285, 0.5, 0.333285) µm on a diagonal between coplanar trapezoids.
+That trial left the production mesher and thresholds unchanged.
+
+#### NW1 seam regression and refinement (2027-01-01, Release)
+
+The mirrored unit cube in `tests/mesh/interfaces_test.cpp` passed with one planar square but failed with
+the same square split along its diagonal. The old P4 bound required one piece to cover an entire dual face.
+On failure, `src/mesh/interfaces.cpp` now considers two polygons separating the same unordered region pair
+in exactly the same coordinate plane. Orient both projections counterclockwise, cancel one complete reversed
+edge and require a simple remaining loop. The winding numbers then add to that of the loop. Only if the
+entire projected face hull is inside that loop may the maximum plane distance be used. Neither the tolerance
+nor the corner classification changes. A mismatched pair, a broken mirror and a ring with an uncovered hole
+inside the central dual face remain refused. This fallback does not cover oblique planes or partial seams.
+
+With that check in place, `generate2d.cpp` retains the angle exemption for all-interface triangles but applies
+the size check outside protected bands and layers. This can change generated 2D and swept meshes. The finite
+block certifies at both sizes. The fine ring section's longest projected simplex edge is 0.08578 µm, within
+the fixture's 2h/√3 bound. The equal-material section gap falls from 104.8 to 21.60 mV. The plain control's
+fine maximum increases from 26.46 to 30.97 mV while its RMS decreases from 3.704 to 3.258 mV.
+
+| Original IC3 block | Max Δψ before → after | RMS before → after | Max relative n / p after |
+|---|---|---|---|
+| Coarse | 64.18 → 32.11 mV | 12.77 → 6.407 mV | 1.053 / 0.1701 |
+| Fine | 86.38 → 14.68 mV | 25.35 → 3.871 mV | 1.348 / 0.4476 |
+
+The fine gate charges are 5.221251 and 5.212684 × 10⁻¹⁶ C (0.164% apart relative to swept).
+The fine maximum is now in silicon at (0.416, 0.558, 0.578) µm. The three original IC3 comparisons
+still fail. Keep NG1 open and the expected-failure marker in place. The independent NW2 reference remains
+necessary before attributing the remaining difference to either generator.
+
+#### NW2 — 3D coaxial reference (2027-01-01, Release, MSVC 19.51.36263.0)
+
+`tests/solve/coaxial3d_test.cpp` extrudes a polygonal SiO₂ annulus along z and meshes it by both generators.
+The metal electrodes have equal work functions. The outer has a unit small signal at 1 MHz, the inner is
+grounded and the ends are insulated. No axial symmetry is imposed. Compare the complex potential at every
+node with ln(r/a)/ln(b/a), including chord nodes, so the maximum includes the polygon approximation. Extract
+C/L = −Im(Y₀₁)/(2πfL), check terminal current balance and compare with 2πε₀·3.9/ln(b/a).
+
+The first five rows use a = 1 µm, b = 2 µm and L = 0.25 µm. The last uses a = 4 nm, b = 5 nm and L = 1 nm.
+Pairs are swept / polyhedral. Potential errors are percentages of the applied voltage.
+
+| Sides | h/a | Nodes | Max potential error (%) | Relative C/L error (%) |
+|---|---|---|---|---|
+| 64 | 1/4 | 780 / 1206 | 0.5347 / 0.5207 | 0.3416 / 0.3616 |
+| 64 | 1/6 | 2445 / 2754 | 0.1739 / 0.2092 | 0.1617 / 0.1573 |
+| 64 | 1/8 | 3996 / 5989 | 0.1739 / 0.1739 | 0.09735 / 0.1012 |
+| 16 | 1/8 | 3921 / 5886 | 2.799 / 2.799 | 0.3257 / 0.3207 |
+| 32 | 1/8 | 4005 / 5950 | 0.6964 / 0.6964 | 0.1300 / 0.1360 |
+| 64 | 1/16 | 5285 / 8301 | 0.5401 / 0.5401 | 0.05137 / 0.05176 |
+
+NG2 passed for both 64-sided acceptance cases. The 16-sided angular control exceeded 1% potential error.
+At the proposed radii the 64-sided chord midpoint alone accounts for −ln(cos(π/64))/ln(5/4) ≈ 0.5401%.
+This test isolates dielectric electrostatics. Mobile charge, silicon interfaces and gate ends remain untested
+by this reference. It cannot close NG1.
+
+Reproduce with `ctest --test-dir build/release -R "^solve\.(coaxial3d|insulator|small_signal)$" -V`.
+All three groups passed (32.59 s, coaxial 28.46 s). The optional PARDISO comparison skipped without MKL.
+
+#### NW3 — Transfer between the IC3 meshes (2027-01-01, Release)
+
+Run `build/release/nitcad_solve_test.exe "[.nw3]"`. At the original 200 points compare the target potential
+A, the source potential C and the source sampled at target vertices and interpolated on the target B.
+The transfer B − C uses only one solve. A − B measures differences at target nodes interpolated to the
+samples. The signed differences add pointwise. Their RMS values need not add.
+
+| h (µm) | Target | Transfer RMS (mV) | Nodal difference RMS (mV) | Total RMS (mV) |
+|---|---|---|---|---|
+| 0.15 | Polyhedral | 6.567 | 4.730 | 6.407 |
+| 0.15 | Swept | 7.231 | 4.506 | 6.407 |
+| 0.075 | Polyhedral | 3.908 | 4.000 | 3.871 |
+| 0.075 | Swept | 3.644 | 4.052 | 3.871 |
+
+Even exact agreement with the source interpolant at target nodes would leave millivolt-scale sample
+differences on these meshes. This is not a lower bound for arbitrary nodal values or finer meshes.
+Neither direction establishes continuum accuracy. NG1 remains open.
+
+#### NW3 — Radial silicon equilibrium (2027-01-01, Release)
+
+Run `build/release/nitcad_solve_test.exe "[radial_si]"` or the full `solve.coaxial3d` group.
+Use a 64-sided silicon annulus with radii 100 and 200 nm, length 25 nm, insulated ends and two
+grounded ohmic contacts at 300 K. Set u = ψ/Vt = −asinh(10¹⁷/(2ni)) + 0.5 sin(π ln(r/a)/ln(b/a)).
+Poisson gives NA = ε Vt ∇²u/q − 2ni sinh(u) in the interior. Use neutral doping at contact nodes
+to impose u at their actual chord radii. Compare nodal ψ, n = ni exp(u) and p = ni exp(−u).
+
+| Mesh | a/h | Nodes | Max potential error (µV) | Max relative n / p error (%) |
+|---|---|---|---|---|
+| Swept | 4 | 780 | 173.4 | 0.673 / 0.668 |
+| Swept | 8 | 3990 | 79.32 | 0.307 / 0.306 |
+| Polyhedral | 4 | 1194 | 261.1 | 1.005 / 1.015 |
+| Polyhedral | 8 | 6010 | 68.38 | 0.265 / 0.264 |
+
+Both generators reduce maximum potential error on refinement and meet the local fine-grid regression
+limits of 200 µV and 1% per carrier. This control exercises smooth silicon space charge without
+inter-mesh interpolation. It omits dielectric interfaces and contact edges inside the end planes.
+It does not establish the accuracy of IC3 or change NG1.
+
+#### NW3 — Cylindrical MOS interface (2027-01-01, Release)
+
+Run `build/release/nitcad_solve_test.exe "[radial_mos]"`. The annular body, Si/SiO₂ interface and
+gate radii are 50, 70 and 90 nm. Ends are insulated, 25 nm apart. At 300 K use the preceding
+manufactured doping prescription with t = ln(r/50 nm), u = −asinh(10¹⁷/(2ni)) + t + t³ and
+∇²u = 6t/r² in silicon. Continue u into oxide linearly in ln r with slope S equal to the silicon
+log slope at 70 nm times εSi/εox. This matches potential and normal displacement on the ideal circle.
+The metal work function equals the intrinsic level depth. Bias the gate at Vt u(90 nm) and compare
+its charge with 2π L εox Vt S. Compare each node with the analytic branch for its assigned material.
+
+| Sides | h / s (nm) | Max Si error (µV), swept / polyhedral | Max carrier error (%) | Gate charge error (%) |
+|---|---|---|---|---|
+| 16 | 10 / 2 | 254 / 250 | 0.988 / 0.973 | 1.160 / 1.259 |
+| 32 | 10 / 2 | 40.4 / 32.3 | 0.157 / 0.125 | 0.198 / 0.287 |
+| 32 | 5 / 1 | 62.0 / 63.2 | 0.240 / 0.245 | 0.250 / 0.280 |
+
+The whole-domain maxima match the gate chord midpoint offset −Vt S ln(cos(π/sides)), 2.016 and
+0.502 mV respectively. Halving h and s at 32 sides increases the silicon maximum on both meshes.
+The 32-sided regression limits are 100 µV in silicon and 0.5% for carriers and charge. These results
+cover a continuous gate and smooth axial profile. IC3's finite block and end contact remain outside
+this control, and NG1 remains open.
+
+#### NW3 — Finite gate block and body contacts
+
+Run `nitcad_solve_test.exe "[.nw3_ends]"`. At the original coarse spacing, keep the HfO₂
+permittivity and extend the block to a full sleeve, ground the far end as well as the near end,
+or do both. The middle uses the same seed with y restricted to 0.7–1.3 µm.
+
+| HfO₂ | Grounded ends | RMS across 200 points (mV) | Middle RMS (mV) |
+|---|---|---|---|
+| Finite | One | 6.407 | 9.141 |
+| Finite | Both | 6.430 | 9.140 |
+| Sleeve | One | 7.429 | 7.843 |
+| Sleeve | Both | 7.528 | 7.830 |
+
+Neither change eliminates the discrepancy. The sleeve also changes the mesh. To isolate interpolation,
+sample the same analytic potential directly at every node without solving, with X and Z in µm relative
+to the wire centre. For 0.25 + X + Z the generators agree within 2.23 × 10⁻¹⁶ V. For 0.25 + X² + Z²
+they differ by up to 4.289 mV (finite) and 4.828 mV (sleeve). Exact nodal samples alone therefore do
+not guarantee IC3 agreement of piecewise linear fields. This control does not bound the actual solution.
+NG1 stays open under its review rule. No changes to the IC3 seed, density selection or tolerances.
+
+#### NW4 — Cylindrical device and NG3
+
+The [example](examples/devices/gaa_nanowire_cylindrical_3d.deck) uses 16 equal sectors, core radius
+4 nm and outer radius 5 nm at the vertices. It has a 20 nm SiO₂ channel shell, two 15 nm spacer
+shells (εr 7.5), and one 4.5 eV metal terminal over the oxide. The two end contacts cover silicon.
+The square example retains its own name and mesh. A parameter can scale one length by a numeric
+factor, as in `r = $D * 0.5`. The derived coordinates use the same four sine magnitudes per radius.
+Keep D and tox positive and Lg above the two 1 nm offsets. Reduce s for short facets or thin shells.
+The classical model omits confinement and does not establish accuracy for a physical 8 nm wire.
+
+The default has 8,773 nodes, 45,000 tetrahedra, 2,304 P4 cross faces and 1,024 P6 boundary pieces.
+An outer facet circumcentre rounded beyond a shared sector edge. When exact containment fails,
+test a hull contracted by 10⁻¹⁰ toward its vertex mean. Add the maximum vertex shift to the plane
+distance. Convex combinations preserve this bound. The same test still rejects holes and mismatched
+region pairs. For 8 and 9 nm diameters the library test checks every volume, region and contact,
+and integrated volumes to relative 10⁻⁸ using area 8r² sin(π/8). Zero dimensions are rejected.
+The Delaunay section can change node count on a panel edit. Fixed grids still require identical counts.
+
+#### NW5 — Transport and NG4
+
+Release, MSVC 19.51.36263.0, Intel Core Ultra 5 225F, GMRES/ILUT. Run `nitcad run` on separate
+copies of the deck. Set h and s in nm as below and use the indicated point counts in the three
+linspace calls, retaining the four straddle lines. Timings include concurrent tests and builds.
+Each run converged at equilibrium and all 17 biases (0 to 0.8 V in 50 mV steps, drain 50 mV).
+Reload with `io::load_sweep`, use `analysis::current_curve(sweep, 2, 1)` and
+`analysis::threshold_constant_current(curve, 1e-7)` (log interpolation). The balance ratio is the
+maximum over points of |Σ I| / Σ resolution using the terminal arrays.
+
+| h / s (nm) | Counts | Nodes | Seconds | Ion (µA) | Vt (V) | Max imbalance (A) | Balance ratio |
+|---|---|---|---|---|---|---|---|
+| 2 / 0.18 | 7/13/7 | 8773 | 72.6 | 8.355007 | 0.3254254 | 3.73e-20 | 2.84e-5 |
+| 1.6 / 0.16 | 10/19/10 | 12513 | 159.3 | 8.481427 | 0.3257564 | 3.53e-20 | 4.22e-5 |
+| 1.4 / 0.15 | 12/23/12 | 16422 | 286.6 | 8.458686 | 0.3256749 | 4.52e-20 | 3.89e-5 |
+| 1.3 / 0.14 | 25/25/25 | 27018 | 907.6 | 8.457149 | 0.3257011 | 1.50e-19 | 9.50e-5 |
+
+The two finest meshes differ by 0.0182% of the finest on-current and 0.0262 mV at threshold.
+The first bias on the finest mesh required continuation. This comparison holds the side count fixed.
+
+#### NW5 — Library and views
+
+The New Device picker lists 30 families, including both nanowire geometries. For a shallow bend
+between two faces of the same electrode, the renderer offsets a shared vertex along
+(n₁ + n₂)/(1 + n₁·n₂). Its projection on each unit normal is one. This closes the display gaps
+between adjacent gate facets without altering the contact nodes. Sharp turns and junctions with
+more than two distinct normals keep their original offsets. The library test verifies all 16 joins.
+
+Reproduce in a scratch directory containing a copy of the cylindrical deck named `wire.deck`.
+With the Release binaries on PATH, use the following commands.
+
+```text
+nitcad check wire.deck
+nitcad run wire.deck
+nitcad plot wire.deck --view solid --clip 0.025,-0.01,-0.01:0.06,0.01,0.01 --azimuth 90 --elevation 0 --axes off --out section.png
+nitcad plot wire.deck --view iv --sense drain --contact gate --out transfer.png
+nitcad plot gaa_nanowire_cylindrical_3d.nitsweep --device gaa_nanowire_cylindrical_3d.nitdev --view iv --contact gate --sense drain --log --out log.png
+nitcad plot wire.deck --view solid --size 960x640 --adapter warp --out cli.png
+nitcad-app --self-test wire.deck --view solid --size 960x640 --adapter warp --out app.png
+```
+
+The x = 25 nm section shows concentric silicon, oxide and metal. The WARP PNGs matched byte for byte.
+The app ran all 17 points in 69.44 s and reloaded the results. The separate hidden
+`nitcad_app_test.exe "[.nw4_transfer]"` passed, including terminal balance, with 61.9 mV/dec swing.
+The app's maximum-gm extraction (0.349 V) differs from the 100 nA criterion used for NG4.
+
+Hidden solver runs are separate from the default suite. `"Unit 70 NW1*"` passed all four diagnostics,
+and `"[.nw3]"` and `"[.nw3_ends]"` passed. The two original `"interface pieces accuracy*"` cases
+(wire and folded FinFET) still reported three expected failures each. The wire's normalized maxima
+were 1.913, 1.053 and 0.1701 for potential, electrons and holes, against 10⁻⁶ each.
+
+#### NG5 regression results (2027-01-01)
+
+Release passed 318 of 319 registered tests in 2034.78 s. CTest skipped the PARDISO comparison.
+Debug passed all 272 enabled tests in 1211.62 s, with seven disabled. Neither run had failures.
+These default suites exclude the hidden IC3 checks above. NG1 remains open.
+
 ## New questions the advisor raised (not yet in `ARCHITECTURE.md`)
 
 None of these is decided. Each needs an owner position before the build scaffold fixes the flags.

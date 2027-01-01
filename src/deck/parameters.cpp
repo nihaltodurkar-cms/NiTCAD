@@ -215,6 +215,16 @@ std::expected<std::vector<Parameter>, base::Error> resolve_parameters(const std:
         const auto text = substitute(e.value, resolved);
         if (!text) return std::unexpected(at(source, e.line, text.error()));
         Parameter p{.name = e.key, .text = std::string(trimmed(*text)), .line = e.line};
+        // A single length scaled by a dimensionless literal, e.g. a polygon radius.
+        if (const auto star = p.text.find('*'); star != std::string::npos) {
+            const std::string_view expr = p.text;
+            const auto lhs = trimmed(expr.substr(0, star));
+            const auto factor = number(trimmed(expr.substr(star + 1)));
+            const auto size = length(lhs);
+            if (!factor || !size || !(lhs.ends_with("nm") || lhs.ends_with("um") || lhs.ends_with("cm")))
+                return std::unexpected(at(source, e.line, "use length * number for a scaled length"));
+            p.text = std::format("{}cm", *size * *factor);
+        }
         // A sum of lengths written out (`10nm + 20nm`, as left by the substitution or as written): its value.
         if (const auto first = term(p.text, 0); first && first->name.empty()) {
             double total = first->value;

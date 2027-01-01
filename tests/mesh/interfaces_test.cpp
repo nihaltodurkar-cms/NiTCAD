@@ -398,6 +398,28 @@ TEST_CASE("P4 in 3D: a planar interface, and a broken mirror", "[mesh][interface
         CHECK(r->cross_faces > r->corner_faces);
         CHECK(r->max_flat_deviation <= 1.0);
     }
+    SECTION("NW1: a dual face spanning a coplanar diagonal") {
+        const InterfacePiece a{{{0, 0, 0.5}, {1, 0, 0.5}, {1, 1, 0.5}}, 0, 1};
+        const InterfacePiece b{{{0, 0, 0.5}, {0, 1, 0.5}, {1, 1, 0.5}}, 1, 0};
+        REQUIRE(check(layout(0.0), {a, b}).has_value());
+        CHECK_FALSE(check(layout(0.05), {a, b}).has_value());
+        auto other = b;
+        other.region_a = 2;
+        CHECK_FALSE(check(layout(0.0), {a, other}).has_value());
+    }
+    SECTION("NW1: a hole inside a dual face is not covered by its four surrounding trapezoids") {
+        // The central dual face spans [0.15,0.65]^2. All its corners are covered, but its interior is not.
+        const std::vector<Point> inner{{0.25, 0.25, 0.5}, {0.5, 0.25, 0.5}, {0.5, 0.5, 0.5}, {0.25, 0.5, 0.5}};
+        const auto& outer = plane.front().vertices;
+        std::vector<InterfacePiece> ring;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto j = (i + 1) % 4;
+            ring.push_back({{outer[i], outer[j], inner[j], inner[i]}, 0, 1});
+        }
+        const auto result = check(layout(0.0), ring);
+        REQUIRE_FALSE(result.has_value());
+        CHECK(result.error().message.find("P4") != std::string::npos);
+    }
     SECTION("one pair node moved off its mirror") {
         const auto r = check(layout(0.05), plane);
         REQUIRE_FALSE(r.has_value());

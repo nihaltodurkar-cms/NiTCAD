@@ -1646,7 +1646,9 @@ std::expected<GeneratedMesh, base::Error> generate_mesh(const Geometry2D& geomet
         };
         const bool lattice_own =
             all_layer && (!is_signed(tr.v[0]) || !is_signed(tr.v[1]) || !is_signed(tr.v[2]) || in_layer(centroid));
-        if (all_interface || lattice_own) {
+        // A triangle spanning distinct interfaces can remain large even as h shrinks.
+        // Keep the angle exemption and the protected bands, but check its size.
+        if ((all_interface && !large) || lattice_own) {
             ++report.exempt_triangles;
             continue;
         }

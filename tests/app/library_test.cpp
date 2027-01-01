@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@
 #include "NiTCAD/app/examples.hpp"
 #include "NiTCAD/app/run_controller.hpp"
 #include "NiTCAD/app/workspace.hpp"
+#include "NiTCAD/analysis/dc.hpp"
+#include "NiTCAD/render/scene.hpp"
 #include "NiTCAD/deck/build.hpp"
 #include "NiTCAD/deck/syntax.hpp"
 #include "fixtures.hpp"
@@ -146,7 +149,7 @@ TEST_CASE("library: every geometric number and doping level is a parameter (DT3)
     }
 }
 
-TEST_CASE("library: one panel edit changes one line, and every length moved by Î´ still builds with the same node count (DC2, DC3)", "[app][library]") {
+TEST_CASE("library: one panel edit changes one line and preserves fixed grid counts (DC2, DC3)", "[app][library]") {
     for (const app::Example& e : library()) {
         CAPTURE(e.path.filename().string());
         const std::string text = read_file(e.path);
@@ -164,8 +167,89 @@ TEST_CASE("library: one panel edit changes one line, and every length moved by Î
             const Built moved = build(*out);
             INFO(moved.error);
             REQUIRE(moved.ok);
-            CHECK(moved.nodes == base.nodes);
+            // A swept Delaunay section is regenerated after a dimension edit.
+            if (text.find("type = extrude3d") == std::string::npos) CHECK(moved.nodes == base.nodes);
+            else CHECK((moved.nodes > 0 && moved.nodes < 20000));
         }
+    }
+}
+
+TEST_CASE("library: cylindrical GAA volumes, coverage and terminals (Unit 70 NG3)", "[app][library]") {
+    const auto text = read_file(devices_dir / "gaa_nanowire_cylindrical_3d.deck");
+    for (const double diameter : {8.0, 9.0}) {
+        const auto edited = dims::set_dimension(text, "D", std::format("{}nm", diameter));
+        REQUIRE(edited);
+        const auto parsed = deck::parse(*edited);
+        REQUIRE(parsed);
+        const auto plan = deck::build(*parsed);
+        INFO((plan ? "" : plan.error().message));
+        REQUIRE(plan);
+        const auto& dev = plan->device;
+        REQUIRE(dev.interface_certificate() != nullptr);
+        REQUIRE(dev.regions().size() == 3);
+        REQUIRE(dev.contacts().size() == 3);
+        const auto& m = dev.mesh();
+        std::vector<int> contact(m.node_count(), -1);
+        for (int k = 0; k < 3; ++k) {
+            const auto& terminal = dev.contacts()[static_cast<std::size_t>(k)];
+            REQUIRE_FALSE(terminal.nodes.empty());
+            for (auto id : terminal.nodes) {
+                const auto i = static_cast<std::size_t>(id);
+                REQUIRE(contact[i] == -1);
+                contact[i] = k;
+            }
+        }
+        constexpr double nm = 1e-7, angle = std::numbers::pi / 16;
+        const double r = diameter / 2, b = r + 1;
+        double volume[3]{};
+        for (std::size_t i = 0; i < m.node_count(); ++i) {
+            const auto& p = m.points()[i];
+            const double x = p[0] / nm;
+            double radius = 0;
+            for (int j = 0; j < 16; ++j) {
+                const double t = (2 * j + 1) * angle;
+                radius = std::max(radius, (p[1] * std::cos(t) + p[2] * std::sin(t)) / (nm * std::cos(angle)));
+            }
+            const bool channel = x > 15 && x < 35;
+            const int region = radius < r ? 0 : channel ? 1 : 2;
+            REQUIRE(dev.node_region()[i] == region);
+            REQUIRE(m.volumes()[i] > 0);
+            volume[region] += m.volumes()[i] / (nm * nm * nm);
+            const int expected = region == 0 && x < 1e-8 ? 0 : region == 0 && x > 50 - 1e-8 ? 1 :
+                                 channel && std::abs(radius - b) < 1e-8 ? 2 : -1;
+            REQUIRE(contact[i] == expected);
+        }
+        const double area = 8 * std::sin(2 * angle);
+        const double shell = area * (b * b - r * r);
+        CHECK(std::abs(volume[0] / (50 * area * r * r) - 1) < 1e-8);
+        CHECK(std::abs(volume[1] / (20 * shell) - 1) < 1e-8);
+        CHECK(std::abs(volume[2] / (30 * shell) - 1) < 1e-8);
+        REQUIRE(plan->generated);
+        const auto geometry = render::Geometry::simplex(m, plan->generated->simplices);
+        REQUIRE(geometry);
+        const auto scene = render::solid_view(dev, *geometry);
+        REQUIRE(scene);
+        // The display pad extends 3% of the device length along each facet
+        // normal. Adjacent pads must share their offset corner on all 16 rays.
+        const double outer = b + 1.5 / std::cos(angle);
+        for (int j = 0; j < 16; ++j) {
+            const double t = 2 * j * angle;
+            bool found = false;
+            for (const auto& batch : scene->triangles) {
+                if (batch.name != "electrode") continue;
+                for (const auto& v : batch.vertices) {
+                    const auto& p = v.position;
+                    if (std::hypot(1000 * p[1] - outer * std::cos(t), 1000 * p[2] - outer * std::sin(t)) < 1e-5)
+                        found = true;
+                }
+            }
+            CHECK(found);
+        }
+    }
+    for (const auto* key : {"D", "tox", "Lg"}) {
+        const auto bad = dims::set_dimension(text, key, "0nm");
+        REQUIRE(bad);
+        CHECK_FALSE(build(*bad).ok);
     }
 }
 
@@ -175,7 +259,7 @@ TEST_CASE("library: the families (DT3)", "[app][library]") {
     CHECK(names == std::vector<std::string>{
                        "algan_gan_hemt_2d.deck", "avalanche_diode_2d.deck", "back_to_back_diodes_2d.deck", "dual_gate_mosfet_2d.deck",
                        "finfet_bulk_3d.deck", "finfet_soi_3d.deck", "gaa_nanosheet_fet_3d.deck",
-                       "gaa_nanowire_fet_3d.deck", "heterojunction_diode_2d.deck", "jfet_2d.deck", "mis_diode_2d.deck",
+                       "gaa_nanowire_cylindrical_3d.deck", "gaa_nanowire_fet_3d.deck", "heterojunction_diode_2d.deck", "jfet_2d.deck", "mis_diode_2d.deck",
                        "moscap_1d.deck", "mosfet_2d.deck", "mosfet_3d.deck", "pin_diode_1d.deck", "pn_diode_1d.deck",
                        "pn_diode_2d.deck", "pn_diode_3d.deck", "schottky_diode_1d.deck", "schottky_diode_2d.deck", "sige_hbt_2d.deck",
                        "soi_fd_mosfet_3d.deck", "soi_mosfet_2d.deck", "soi_pd_mosfet_2d.deck", "tri_gate_mosfet_3d.deck",
@@ -210,7 +294,28 @@ void runs_at_defaults(const app::Example& e, const fs::path& dir) {
         if (f.name == "Subthreshold swing") ss = f.value;
     }
     const std::string stem = e.path.stem().string();
-    const bool transistor = stem.find("mosfet") != std::string::npos || stem.find("finfet") != std::string::npos;  // DC4
+    if (stem == "gaa_nanowire_cylindrical_3d") {
+        REQUIRE(w->sweep);
+        REQUIRE(w->sweep->points.size() == 17);
+        const auto curve = analysis::current_curve(*w->sweep, 2, 1);
+        REQUIRE(curve);
+        const auto threshold = analysis::threshold_constant_current(*curve, 1e-7);
+        REQUIRE(threshold);
+        CHECK_FALSE(threshold->below_resolution);
+        CHECK_FALSE(threshold->extrapolated);
+        for (const auto& point : w->sweep->points) {
+            double balance = 0, resolution = 0;
+            for (double current : point.terminal_current) {
+                REQUIRE(std::isfinite(current));
+                balance += current;
+            }
+            for (double bound : point.terminal_current_resolution) resolution += bound;
+            CHECK(std::abs(balance) <= resolution);
+        }
+        line += std::format(", Vt(100 nA) {:.6f} V, Ion {:.6g} A", threshold->value, curve->y.back());
+    }
+    const bool transistor = stem.find("mosfet") != std::string::npos || stem.find("finfet") != std::string::npos ||
+                            stem == "gaa_nanowire_cylindrical_3d";  // DC4
     if (transistor) {
         line += std::format(", V_th {:.3f} V, SS {:.1f} mV/dec", vt, ss);
         CHECK(std::isfinite(vt));
@@ -234,6 +339,15 @@ TEST_CASE("library: the 3D decks run to completion at their defaults (DC4)", "[.
     for (const app::Example& e : library()) {
         if (build(read_file(e.path)).dimension == 3) runs_at_defaults(e, dir);
     }
+}
+
+TEST_CASE("library: cylindrical GAA transfer and current balance (Unit 70 NG4)", "[.nw4_transfer]") {
+    for (const auto& e : library()) {
+        if (e.path.filename() != "gaa_nanowire_cylindrical_3d.deck") continue;
+        runs_at_defaults(e, app_test::scratch("cylindrical_transfer"));
+        return;
+    }
+    FAIL("missing cylindrical GAA library entry");
 }
 
 TEST_CASE("library: the 2D MOSFET at Lg + 1 nm equals the deck written out by hand (DC3)", "[app][library]") {
